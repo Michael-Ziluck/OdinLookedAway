@@ -35,6 +35,7 @@ internal static class Program
         Plugin.Log = new ManualLogSource("OdinLookedAway checks");
         HashChecks();
         PayloadChecks();
+        CurrentPayloadChecks();
         AuditWriters(Path.Combine(game, "valheim_Data/Managed/assembly_valheim.dll"));
         PatchTargetChecks();
         ItemChecks();
@@ -129,7 +130,7 @@ internal static class Program
     }
     private static void PayloadChecks()
     {
-        foreach (int version in Enumerable.Range(101, 9))
+        foreach (int version in Enumerable.Range(101, 10))
         foreach (bool inventory in new[] { false, true })
         {
             var fixture = Fixture(inventory, version);
@@ -153,7 +154,7 @@ internal static class Program
         }
         byte[] invalid = { 109, 0, 0, 0, 1, 0, 5 };
         Assert(ReferenceEquals(invalid, Plugin.CleanBytes(Contamination.InventoryKey, invalid)), "truncated data is preserved");
-        byte[] future = { 110, 0, 0, 0, 0, 0 };
+        byte[] future = { 111, 0, 0, 0, 0, 0 };
         Assert(ReferenceEquals(future, Plugin.CleanBytes(Contamination.InventoryKey, future)), "unknown future formats are preserved");
         Assert(ReferenceEquals(invalid, Plugin.CleanBytes(123, invalid)), "unrelated byte-array keys are untouched");
         var bytes = Fixture(true, 109).bytes;
@@ -161,6 +162,56 @@ internal static class Program
         Assert(!Plugin.CleanBytes("7_itemData".GetStableHashCode(), Fixture(false, 109).bytes).SequenceEqual(Fixture(false, 109).bytes), "indexed item-stand bytes clean");
         string legacy = Convert.ToBase64String(Fixture(true, 107).bytes);
         Assert(Plugin.CleanString(Contamination.InventoryKey, legacy) != legacy, "legacy base64 containers clean");
+    }
+
+    private static void CurrentPayloadChecks()
+    {
+        var source = new ItemDrop.ItemData {
+            m_cheated = true,
+            m_stack = 17,
+            m_quality = 4,
+            m_variant = 3,
+            m_gridPos = new Vector2i(3, 4),
+            m_durability = 15.25f,
+            m_worldLevel = 2,
+            m_equipped = true,
+            m_pickedUp = true,
+            m_crafterID = 987654321L,
+            m_crafterName = "Crafter",
+            m_customData = new Dictionary<string, string> { ["external-mod"] = "preserved" }
+        };
+        foreach (bool inventory in new[] { false, true })
+        {
+            var package = new ZPackage();
+            if (inventory)
+            {
+                var stored = new Inventory(false);
+                stored.GetAllItems().Add(source);
+                stored.Save(package);
+            }
+            else
+            {
+                package.Write((byte)Version.c_ItemDataVersion);
+                source.Save(package);
+            }
+            byte[] original = package.GetArray();
+            byte[] cleaned = Contamination.CleanPayload(original, inventory);
+            Assert(!ReferenceEquals(original, cleaned), "current game serializer's contaminated payload is cleaned");
+            Assert(original.Length == cleaned.Length && original.Zip(cleaned).Count(pair => pair.First != pair.Second) == 1,
+                "current game payload changes only one cheat-flag byte");
+            var reader = new ZPackage(cleaned);
+            var version = inventory ? (Version.Item)reader.ReadInt() : (Version.Item)reader.ReadByte();
+            Assert(version == Version.c_ItemDataVersion, "current item version is preserved");
+            if (inventory) Assert(reader.ReadUShort() == 1, "inventory count is preserved");
+            var (_, restored) = ItemDrop.ItemData.Load(reader, version);
+            Assert(!restored.m_cheated, "current game loader reads a clean item");
+            Assert(restored.m_stack == source.m_stack && restored.m_quality == source.m_quality && restored.m_variant == source.m_variant &&
+                restored.m_durability == source.m_durability && restored.m_gridPos == source.m_gridPos && restored.m_worldLevel == source.m_worldLevel &&
+                restored.m_equipped == source.m_equipped && restored.m_pickedUp == source.m_pickedUp &&
+                restored.m_crafterID == source.m_crafterID && restored.m_crafterName == source.m_crafterName &&
+                restored.m_customData["external-mod"] == "preserved", "current item properties survive cleanup");
+            Assert(reader.GetPos() == cleaned.Length, "current game loader consumes the entire cleaned payload");
+        }
     }
 
     private static void ItemChecks()
@@ -246,10 +297,9 @@ internal static class Program
             Assert(ZDOExtraData.GetInt(id, Contamination.EntityKey) == 1, "background snapshot cleanup does not mutate live dictionaries");
         }
         finally { ZDOExtraData.ClearSave(); }
-        // No Unity scene object is needed: emulate an unloaded world record.
-        var zdo = (ZDO)RuntimeHelpers.GetUninitializedObject(typeof(ZDO));
-        AccessTools.Field(typeof(ZDO), "m_uid").SetValue(zdo, id);
-        Plugin.CleanRecord(zdo);
+        // ZDO's initializer calls native Quaternion code in current Unity builds.
+        // Exercise unloaded record storage by ID without constructing a scene object.
+        Plugin.CleanRecord(id);
         Assert(ZDOExtraData.GetInt(id, Contamination.EntityKey, -1) == -1, "record cleanup removes the persisted marker");
         Assert(ZDOExtraData.GetInt(id, Contamination.QueueKey + 3, -1) == -1, "record cleanup removes cooking queue markers");
         Assert(ZDOExtraData.GetInt(id, Contamination.QueueKey + 4) == 9, "record cleanup preserves unrelated integers");
@@ -262,12 +312,27 @@ internal static class Program
         Assert(saved == Plugin.CleanString(Contamination.InventoryKey, saved), "existing unloaded base64 inventory cleaned");
         foreach (string boundary in new[] { "RecordLoadPatch", "NetworkBoundaryPatch" })
         {
-            ZDOExtraData.Set(id, Contamination.EntityKey, 1);
-            ZDOExtraData.Set(id, Contamination.InventoryKey, fixture);
-            Hook(boundary, boundary == "RecordLoadPatch" ? "Postfix" : "Prefix").Invoke(null, new object[] { zdo });
-            Assert(ZDOExtraData.GetInt(id, Contamination.EntityKey, -1) == -1, boundary + " removes received/persisted markers");
-            byte[] stored = ZDOExtraData.GetByteArray(id, Contamination.InventoryKey);
-            Assert(ReferenceEquals(stored, Contamination.CleanPayload(stored, true)), boundary + " normalizes item bytes");
+            var hook = Hook(boundary, boundary == "RecordLoadPatch" ? "Postfix" : "Prefix");
+            var instructions = PatchProcessor.GetOriginalInstructions(hook);
+            Assert(instructions.Any(i => i.opcode == System.Reflection.Emit.OpCodes.Ldfld && i.operand is FieldInfo field &&
+                field.DeclaringType == typeof(ZDO) && field.Name == "m_uid"), boundary + " reads the world record ID");
+            Assert(instructions.Any(i => i.operand is MethodInfo method && method.DeclaringType == typeof(Plugin) &&
+                method.Name == nameof(Plugin.CleanRecord)), boundary + " delegates to the exercised record cleanup");
+        }
+        Plugin.CleanRecord(new ZDOID(42L, 2));
+        Assert(ZDOExtraData.GetInt(new ZDOID(42L, 2), Contamination.EntityKey, -1) == -1, "empty records remain untouched");
+        var slots = new ZDOID(42L, 3);
+        for (int slot = 0; slot < 10; slot++)
+        {
+            ZDOExtraData.Set(slots, ("slot" + slot).GetStableHashCode(), "RawMeat");
+            ZDOExtraData.Set(slots, Contamination.QueueKey + slot, 1);
+            ZDOExtraData.Set(slots, 1000 + slot, 10 + slot);
+        }
+        Plugin.CleanRecord(slots);
+        for (int slot = 0; slot < 10; slot++)
+        {
+            Assert(ZDOExtraData.GetInt(slots, Contamination.QueueKey + slot, -1) == -1, "compacting storage does not skip adjacent queue markers");
+            Assert(ZDOExtraData.GetInt(slots, 1000 + slot, -1) == 10 + slot, "compacting cleanup preserves interleaved ordinary keys");
         }
     }
     private static void ProfileChecks()

@@ -4,7 +4,7 @@ Odin saw nothing. Your achievements still count.
 
 OdinLookedAway is a BepInEx/Harmony mod for Valheim 1.0. It prevents cheat flags, cleans existing flags as character and world data pass through the patched methods, and keeps achievements eligible while preserving their objectives and difficulty requirements.
 
-See [the mod-page README](README.thunderstore.md) for installation, multiplayer requirements, limitations, and troubleshooting. The maintainer has verified gameplay and achievement behavior. [The verification checklist](VERIFICATION.md) separates automated coverage from live regression tests.
+See [the mod-page README](README.thunderstore.md) for installation, multiplayer requirements, limitations, and troubleshooting. The maintainer verified gameplay and achievement behavior for 1.0.0. Version 1.0.1 has automated compatibility checks against Valheim 1.0.32; live regression testing is pending. [The verification checklist](VERIFICATION.md) separates automated coverage from live regression tests.
 
 Local builds produce a Thunderstore ZIP. The GitHub Actions build workflow also saves the ZIP as a `package` artifact. Approved releases can be published to Thunderstore and Hexium using the scripts in `ci`.
 
@@ -16,9 +16,9 @@ Local builds produce a Thunderstore ZIP. The GitHub Actions build workflow also 
 ./ci/Build.ps1 -GamePath 'E:/Games/SteamLibrary/steamapps/common/Valheim'
 ```
 
-Run from the repository root on Windows using PowerShell 7 (`pwsh`), with the .NET 8 SDK and runtime installed. `GamePath` must point to a Valheim installation containing `valheim_Data/Managed` and `BepInEx/core`; the declared package dependency is BepInExPack Valheim 5.4.2350. The default path is `E:/Games/SteamLibrary/steamapps/common/Valheim`. Compatibility checks target Valheim 1.0.16; other game versions need fresh checks.
+Run from the repository root on Windows using PowerShell 7 (`pwsh`), with the .NET 8 SDK and runtime installed. `GamePath` must point to a Valheim installation containing `valheim_Data/Managed` and `BepInEx/core`; the declared package dependency is BepInExPack Valheim 5.4.2350. The default path is `E:/Games/SteamLibrary/steamapps/common/Valheim`. Compatibility checks target Valheim 1.0.32; other game versions need fresh checks.
 
-The build compiles the mod, runs serialized-data and patch-target checks, verifies assembly member references, and tests backup/deployment/rollback scripts against disposable fixtures. It writes `bin/Release/net48/OdinLookedAway.dll` and `artifacts/OdinLookedAway-1.0.0-Thunderstore.zip`. Packaging uses `README.thunderstore.md` as the ZIP's `README.md`; game/framework DLLs and test dependencies are excluded.
+The build compiles the mod, runs serialized-data and patch-target checks, verifies assembly member references, and tests backup/deployment/rollback scripts against disposable fixtures. It writes `bin/Release/net48/OdinLookedAway.dll` and `artifacts/OdinLookedAway-1.0.1-Thunderstore.zip`. Packaging uses `README.thunderstore.md` as the ZIP's `README.md`; game/framework DLLs and test dependencies are excluded.
 
 The production DLL targets net48 for Unity/Mono. The test harness uses .NET 8 and test-only HarmonyX 2.16.1 because the installed game's default interface methods cannot be loaded by the Windows .NET Framework CLR, and its HarmonyX 2.9 cannot initialize on .NET 8. Tests inspect actual game metadata and exercise isolated hooks/transpiler IL; they do not install all detours into Unity or test Steam achievements.
 
@@ -45,14 +45,14 @@ The backup manifest is local and ignored by Git. Save backups include hidden fil
 
 ## Implementation
 
-The audited installed assembly is Valheim `1.0.16`, SHA-256 `96CFC004F7F4A6F30D070BEF39EAFD79C466A137121C4665A2F19FB9C15C6127`.
+The audited installed assembly is Valheim `1.0.32`, SHA-256 `9D03AE0E9A4C3C891EAB1A2981B8892D43A8C5654F272864276EBBB12D8CC25C`.
 
 - Prefix the read-only `PlayerProfile.s_bypassCheatChecks` getter and `Achievements.CanGetAchievements(bool)` independently.
-- Replace values at all 13 audited stores to item/drop/profile contamination fields, preserving the rest of each method. This includes the private inventory-loading damage threshold.
+- Replace values at all 14 audited stores to item/drop/profile contamination fields, preserving the rest of each method. This includes item-property validation when loading drops.
 - Clear inventories and item objects at load/add/transfer/read/clone/save/tooltip boundaries.
-- Normalize integer and serialized-item writes in `ZDOExtraData`; clean complete ZDO records after old/current world loads and network deserialization and before network serialization.
+- Normalize integer and serialized-item writes in `ZDOExtraData`; clean complete ZDO records after old/current world loads and network deserialization and before network serialization. Snapshot the current `FastIterableKeyValues` views before mutating live storage.
 - Filter save snapshots, covering unloaded records without changing live dictionaries on the background save thread.
-- Change only the cheat bit in recognized inventory/item payload formats, preserving unknown prefabs, custom data, future flag bits, and byte layout. Supports current and legacy inventory formats 101–109; indexed item data covers the ushort index range used by current inventory/stand formats. Unsupported formats are preserved and reported.
+- Change only the cheat bit in recognized inventory/item payload formats, preserving unknown prefabs, custom data, future flag bits, and byte layout. Supports current and legacy inventory formats 101-110; indexed item data covers the ushort index range used by current inventory/stand formats. Unsupported formats are preserved and reported.
 - Recognize arithmetic cooking-slot markers using the matching slot string record, avoiding blanket filtering of nearby integer hashes.
 - Scope the confirmation bypass to `ConsoleCommand.RunAction`, restore it with an exception finalizer, and block only `PlayerStatType.Cheats` increments. Existing historical counts are left intact.
 - Do not globally falsify `IsCheatedAtAll()`, clear `Game.isModded`, change world modifiers, or patch objective/difficulty evaluation.

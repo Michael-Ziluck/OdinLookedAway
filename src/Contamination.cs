@@ -38,7 +38,7 @@ internal static class Contamination
         using var reader = new BinaryReader(stream, Encoding.UTF8, true);
         var cheatOffsets = new List<int>();
         int version = inventory ? reader.ReadInt32() : reader.ReadByte();
-        if (version < 101 || version > 109) throw new InvalidDataException($"Unsupported item version {version}.");
+        if (version < 101 || version > 110) throw new InvalidDataException($"Unsupported item version {version}.");
         int count = inventory ? (version >= 108 ? reader.ReadUInt16() : reader.ReadInt32()) : 1;
         if (count < 0 || count > ushort.MaxValue) throw new InvalidDataException("Invalid inventory size.");
         for (int i = 0; i < count; i++)

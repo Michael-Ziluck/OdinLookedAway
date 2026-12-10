@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1 - 2026-12-09
+
+- Fix world loading on Valheim 1.0.32 by using the current ZDOExtraData.GetData API.
+- Copy live record views before cleanup so removing markers cannot skip entries as storage compacts.
+- Support item-save format 110, including serialized inventories and item stands outside loaded areas.
+- Check payload cleanup against the installed game's own item/inventory serializer and loader.
+- Refresh the game-reference cache used by GitHub builds.
+
+Automated checks passed against Valheim 1.0.32. Live gameplay and achievement regression tests have not been repeated for this version.
+
 ## 1.0.0 - 2026-10-06
 
 - Reject linked save or backup paths before copying and include hidden save files.

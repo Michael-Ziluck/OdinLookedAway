@@ -6,6 +6,8 @@ Run `./ci/Build.ps1`. The harness reads the actual game assembly, resolves every
 
 Checks include current and legacy serialized inventory/item formats, unknown prefabs and custom data, preserved non-cheat bits, malformed/future-format rejection without partial changes, existing inventory flags, entity/queue writes, cooking-slot precision, item-stand data, legacy base64 containers, unloaded save snapshots, load/network hooks, command scope exception cleanup, and preservation of ordinary stat/difficulty methods.
 
+Version 1.0.1 is checked against installed Valheim 1.0.32, assembly SHA-256 `9D03AE0E9A4C3C891EAB1A2981B8892D43A8C5654F272864276EBBB12D8CC25C`. Checks use the game's serializer and loader to round-trip format-110 item and inventory payloads, and verify marker removal with interleaved keys in the current compacting storage. Record cleanup is exercised by ZDOID: the current ZDO initializer requires native Unity Quaternion functions. The load/network hooks are inspected for delegation to that same cleanup and checked against their Harmony target signatures.
+
 These are **not** live Unity/Mono patch-installation, gameplay, multiplayer, or Steam achievement tests.
 
 ## In-game verification
