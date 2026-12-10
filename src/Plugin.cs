@@ -11,7 +11,7 @@ using HarmonyLib;
 
 namespace OdinLookedAway;
 
-[BepInPlugin(Guid, "OdinLookedAway", "1.0.0")]
+[BepInPlugin(Guid, "OdinLookedAway", "1.0.1")]
 public sealed class Plugin : BaseUnityPlugin
 {
     public const string Guid = "com.ziluck.valheim.odinlookedaway";
@@ -72,21 +72,31 @@ public sealed class Plugin : BaseUnityPlugin
             return text;
         }
     }
-    internal static void CleanRecord(ZDO zdo)
+    internal static void CleanRecord(ZDOID zid)
     {
-        ZDOExtraData.GetData(zdo.m_uid, out _, out _, out _, out var ints, out _, out var strings, out var bytes, out _);
-        foreach (var pair in ints.ToArray())
-            if (IsMarker(zdo.m_uid, pair.Key)) ZDOExtraData.RemoveInt(zdo.m_uid, pair.Key);
-        foreach (var pair in bytes.ToArray())
+        ZDOExtraData.GetData(zid, out _, out _, out _, out var ints, out _, out var strings, out var bytes, out _);
+        foreach (var pair in Snapshot(ints))
+            if (IsMarker(zid, pair.Key)) ZDOExtraData.RemoveInt(zid, pair.Key);
+        foreach (var pair in Snapshot(bytes))
         {
             byte[] clean = CleanBytes(pair.Key, pair.Value);
-            if (!ReferenceEquals(clean, pair.Value)) ZDOExtraData.Set(zdo.m_uid, pair.Key, clean);
+            if (!ReferenceEquals(clean, pair.Value)) ZDOExtraData.Set(zid, pair.Key, clean);
         }
-        foreach (var pair in strings.ToArray())
+        foreach (var pair in Snapshot(strings))
         {
             string clean = CleanString(pair.Key, pair.Value);
-            if (clean != pair.Value) ZDOExtraData.Set(zdo.m_uid, pair.Key, clean);
+            if (clean != pair.Value) ZDOExtraData.Set(zid, pair.Key, clean);
         }
+    }
+
+    private static KeyValuePair<int, T>[] Snapshot<T>(FastIterableKeyValues<int, T> entries)
+    {
+        // GetData exposes live arrays. Removing keys compacts them, so copy
+        // the entries before cleanup changes the underlying storage.
+        if (entries.Count == 0) return Array.Empty<KeyValuePair<int, T>>();
+        var snapshot = new KeyValuePair<int, T>[entries.Count];
+        for (int i = 0; i < entries.Count; i++) snapshot[i] = entries[i];
+        return snapshot;
     }
 
     [HarmonyPatch(typeof(PlayerProfile), "get_s_bypassCheatChecks")]
@@ -251,12 +261,12 @@ public sealed class Plugin : BaseUnityPlugin
             AccessTools.Method(typeof(ZDO), "Load"), AccessTools.Method(typeof(ZDO), "LoadOldFormat"),
             AccessTools.Method(typeof(ZDO), "Deserialize")
         };
-        private static void Postfix(ZDO __instance) => CleanRecord(__instance);
+        private static void Postfix(ZDO __instance) => CleanRecord(__instance.m_uid);
     }
     [HarmonyPatch(typeof(ZDO), nameof(ZDO.Serialize))]
     private static class NetworkBoundaryPatch
     {
-        private static void Prefix(ZDO __instance) => CleanRecord(__instance);
+        private static void Prefix(ZDO __instance) => CleanRecord(__instance.m_uid);
     }
     [HarmonyPatch(typeof(ZDOExtraData), nameof(ZDOExtraData.GetSaveData))]
     private static class PersistencePatch

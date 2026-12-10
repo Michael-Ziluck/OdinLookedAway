@@ -2,7 +2,7 @@
 
 Odin saw nothing. Your achievements still count.
 
-Prevents Valheim's cheat flags, clears existing flags as character and world data load or save, and keeps achievements eligible while preserving their objectives and difficulty requirements. Tested with Valheim 1.0.16.
+Prevents Valheim's cheat flags, clears existing flags as character and world data load or save, and keeps achievements eligible while preserving their objectives and difficulty requirements. Version 1.0.1 targets Valheim 1.0.32.
 
 ## Features
 
@@ -28,7 +28,7 @@ No settings, server sync, Jotunn, or configuration manager are required. The mod
 
 **Back up your character and world before first use.** Cleared flags stay cleared when you save. Removing the DLL alone does not restore them; restoring the corresponding character/world backup does.
 
-The maintainer has verified gameplay and achievement behavior. Automated compatibility checks target Valheim 1.0.16. Later game updates may change the patched methods or save formats; repeat the checks after an update.
+The maintainer verified gameplay and achievement behavior for 1.0.0. Version 1.0.1 passes automated compatibility checks against Valheim 1.0.32; live gameplay and achievement regression tests are pending. Later game updates may change the patched methods or save formats; repeat the checks after an update.
 
 Cleanup runs when data loads, saves, transfers, or passes through other patched methods. It does not edit save files while the game is closed. Unknown or malformed serialized item formats are preserved and logged; those payloads remain uncleaned.
 
